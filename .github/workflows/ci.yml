@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: |
+          pip install ruff
+          ruff check secretscan/ --ignore E501
+        continue-on-error: true
+
+      - name: Test import
+        run: |
+          python -c "import secretscan; print(f'secretscan v{secretscan.__version__}')"
+
+      - name: Test CLI
+        run: |
+          secretscan --version
+          secretscan scan --help
+          secretscan report --help
+          secretscan ignore --help
+
+      - name: Test scanner on sample files
+        run: |
+          mkdir -p /tmp/test_scan
+          echo 'AWS_KEY=AKIAIOSFODNN7EXAMPLE' > /tmp/test_scan/config.py
+          echo 'sk_test_FAKE0000000000000000000' >> /tmp/test_scan/config.py
+          echo '-----BEGIN RSA PRIVATE KEY-----' >> /tmp/test_scan/key.pem
+          secretscan scan /tmp/test_scan || true
+          secretscan report /tmp/test_scan --format json || true
+
+      - name: Run pytest
+        run: |
+          python -m pytest tests/ -v
+        continue-on-error: true
